@@ -1,0 +1,40 @@
+name: Deploy to PortaPaaS
+
+# Paperclip is deployed from the official upstream image, pinned to an
+# immutable commit tag in .paperclip-image. This workflow only asks the
+# PortaPaaS agent to roll the pinned version out; it does not build an image.
+# For a verified upgrade with a data backup, use the operator script on the
+# server: /opt/portapaas/scripts/paperclip-upgrade.sh
+on:
+  push:
+    branches: [master]
+    paths:
+      - paas.yml
+      - .paperclip-image
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Roll out the pinned Paperclip image
+        env:
+          PAAS_URL: ${{ secrets.PAAS_URL }}
+          PAAS_SECRET: ${{ secrets.PAAS_SECRET }}
+          APP_NAME: ${{ secrets.APP_NAME }}
+        run: |
+          TAG="$(tr -d '[:space:]' < .paperclip-image)"
+          test -n "$TAG" || { echo ".paperclip-image is empty"; exit 1; }
+          export TAG
+          python3 - <<'PY'
+          import hashlib,hmac,json,os,time,urllib.request
+          body=json.dumps({'app_name':os.environ['APP_NAME'],'image':'ghcr.io/paperclipai/paperclip','tag':os.environ['TAG']},separators=(',',':')).encode()
+          ts=str(int(time.time())); sig=hmac.new(os.environ['PAAS_SECRET'].encode(),ts.encode()+b'.'+body,hashlib.sha256).hexdigest()
+          req=urllib.request.Request(os.environ['PAAS_URL']+'/webhook/deploy',data=body,headers={'Content-Type':'application/json','X-Timestamp':ts,'X-Signature':sig})
+          print(urllib.request.urlopen(req,timeout=1800).read().decode())
+          PY

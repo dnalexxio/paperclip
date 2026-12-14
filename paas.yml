@@ -1,0 +1,27 @@
+# PortaPaaS service definition for Paperclip.
+#
+# The container image is supplied by the deploy (the official upstream image
+# ghcr.io/paperclipai/paperclip pinned to a commit tag); this file only
+# declares the runtime shape so upgrading Paperclip never requires rebuilding
+# it here.
+#
+# Data: everything stateful (embedded PostgreSQL data dir, uploads, agent
+# workspaces, the local secrets key) lives under /paperclip, so the named
+# volume below is the single thing that must survive an upgrade.
+# Secrets (BETTER_AUTH_SECRET, PAPERCLIP_TOOL_ACTION_SIGNING_SECRET,
+# PAPERCLIP_PUBLIC_URL) are set with "paas env set", never committed here.
+version: 1
+services:
+  web:
+    internal_port: 3100
+    public: true
+    healthcheck:
+      type: http
+      path: /api/health
+      timeout: 600
+    env:
+      PAPERCLIP_HOME: /paperclip
+      PAPERCLIP_DEPLOYMENT_MODE: authenticated
+      PAPERCLIP_DEPLOYMENT_EXPOSURE: private
+    volumes:
+      - paperclip-data:/paperclip
